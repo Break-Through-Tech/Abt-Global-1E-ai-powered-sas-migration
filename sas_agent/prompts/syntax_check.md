@@ -159,3 +159,23 @@ followed by the summary block.
 9. **Do not execute untrusted code.** Analyze the source statically.
 
 ---
+
+## Context
+
+The file is a Python translation of the SAS program below, produced by an automated migration.
+Use the SAS source only to judge whether the Python *means* the same thing (semantic errors);
+the runtime contract describes the I/O conventions the script must follow.
+
+### Runtime Contract
+
+{contract}
+
+### SAS Program: {sas_file}
+
+{sas_code}
+
+## Python File to Check: {python_file}
+
+```python
+{python_code}
+```

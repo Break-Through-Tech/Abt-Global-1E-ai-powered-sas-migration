@@ -2,3 +2,6 @@ langgraph
 langchain
 langchain-google-genai
 python-dotenv
+pandas
+numpy
+pytest

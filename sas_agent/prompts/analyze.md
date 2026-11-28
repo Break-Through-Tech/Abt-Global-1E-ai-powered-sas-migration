@@ -86,3 +86,21 @@ Provide a short implementation plan for the subsequent translation:
 - Clearly distinguish confirmed behavior from assumptions.
 - Keep the analysis concise, specific, and technically accurate.
 - Do not generate Python code.
+
+---
+
+## Runtime Contract (for the later translation)
+
+{contract}
+
+## Star_Macros.sas
+
+{macros}
+
+## SAS Program: {sas_file}
+
+{sas_code}
+
+## Prior Python Translations
+
+{prior}

@@ -39,8 +39,11 @@
 Use only:
 - Python standard library
 - pandas
+- numpy
 
-Do not import or use NumPy, SciPy, scikit-learn, or other third-party libraries directly.
+Do not use SciPy, scikit-learn, or other third-party libraries. In particular, implement
+SAS PROC FASTCLUS k-means by hand (seeds, `strict=` handling, and convergence as SAS does),
+because library k-means implementations do not reproduce its results.
 
 Implement data transformations and calculations using pandas wherever possible.
 

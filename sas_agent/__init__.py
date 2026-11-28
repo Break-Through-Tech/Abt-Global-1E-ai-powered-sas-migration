@@ -1,50 +1,46 @@
 """Agentic SAS-to-Python migration built on LangGraph."""
-"""Agentic SAS-to-Python migration built on LangGraph."""
+
+from langchain_core.language_models import BaseChatModel
+
 from .config import PROGRAMS, SasProgram, get_program
-from .graph import MigrationState, build_graph
+from .graph import MigrationState, build_graph, recursion_limit
+
 
 def migrate_program(
     program_id: str,
     prior_code: dict[str, str] | None = None,
-) -> dict:
-    """Analyze, translate, and save a SAS program.
+    llm: BaseChatModel | None = None,
+    graph=None,
+) -> MigrationState:
+    """Analyze, translate, check, run, validate, fix, and document one SAS program.
 
     Args:
-        program_id: ID of the SAS program to migrate.
-        prior_code: Previously translated Python programs.
+        program_id: ID of the SAS program to migrate (see PROGRAMS).
+        prior_code: Previously translated Python programs, used as context.
+        llm: Optional chat model (defaults to config.MODEL).
+        graph: Optional pre-built graph, to reuse across programs.
 
     Returns:
-        Final LangGraph state containing the analysis,
-        translated code, and output directory.
+        Final LangGraph state: analysis, code, validation report, agreement, status, ...
     """
-    graph = build_graph()
-
-    initial_state: MigrationState = {
-        "program_id": program_id,
-        "prior_code": prior_code or {},
-    }
-
-    return graph.invoke(initial_state)
+    graph = graph or build_graph(llm)
+    initial_state: MigrationState = {"program_id": program_id, "prior_code": prior_code or {}}
+    return graph.invoke(initial_state, {"recursion_limit": recursion_limit()})
 
 
-def migrate_all() -> dict[str, dict]:
+def migrate_all(llm: BaseChatModel | None = None) -> dict[str, MigrationState]:
     """Migrate all registered SAS programs in pipeline order.
 
-    Passes previously translated programs to subsequent
-    migrations so they can reference earlier code.
+    Passes previously translated programs to subsequent migrations so they can reference
+    earlier code; later programs read earlier programs' outputs from config.RUN_OUTPUT_DIR.
     """
-    results = {}
-    prior_code = {}
-
+    graph = build_graph(llm)
+    results: dict[str, MigrationState] = {}
+    prior_code: dict[str, str] = {}
     for program in PROGRAMS:
-        result = migrate_program(
-            program_id=program.id,
-            prior_code=prior_code,
-        )
-
+        result = migrate_program(program.id, prior_code, graph=graph)
         results[program.id] = result
         prior_code[program.id] = result["code"]
-
     return results
 
 

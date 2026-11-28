@@ -85,6 +85,48 @@ This project leverages pre-trained Large Language Models (LLMs) within an Agenti
 - Input datasets and intermediate outputs generated throughout the SAS pipeline.
 - Validation metrics such as row counts, column statistics, and aggregate measures.
 
+### System Architecture
+
+Everything lives in the `sas_agent/` package: one LangGraph workflow per SAS program, run in pipeline order (program 0 → 1 → 2).
+
+```
+analyze → translate → save → syntax_check → execute → validate → document → END
+                       ▲          │             │          │
+                       └── fix ◄──┴─────────────┴──────────┘   (on failure, up to N attempts)
+```
+
+| Node | Module | What it does |
+|---|---|---|
+| analyze / translate | `graph.py`, `prompts/analyze.md`, `prompts/translate.md` | Migrator agent: analyzes the SAS program and its macros, then writes a Python script that follows `prompts/runtime.md` |
+| syntax_check | `syntax_checker.py`, `prompts/syntax_check.md` | Static parse/import check (blocks execution on failure), plus an optional LLM line-by-line review (advisory) |
+| execute | `executor.py` | Runs the script with `SAS_INPUT_DIR` / `SAS_OUTPUT_DIR` set and checks that every required output was written |
+| validate | `validator.py` | Compares each output CSV with `data/Project_1/SAS Output CSV/`: rows, columns, and every cell (numeric within `rtol=1e-6`), with rows aligned on `PROVIDER_ID` / `_STAT_` |
+| fix | `prompts/fix.md` | Gets the failure details and rewrites the script, then loops back to `save` |
+| document | `documenter.py`, `prompts/document.md` | Writes wiki-style methodology docs that include the validation status |
+
+### How to Run
+
+```bash
+pip install -r requirements.txt
+echo "GOOGLE_API_KEY=your-key" > .env          # never commit this file
+
+python -m sas_agent                            # migrate the whole pipeline
+python -m sas_agent program1 program2          # re-run later programs (earlier ones must have run)
+python -m sas_agent --validate-only            # re-check existing outputs, no LLM calls
+python -m pytest                               # tests (fake LLM, no API key needed)
+```
+
+Results are written to `migrated/` (git-ignored). `migrated/README.md` gives a status table for each program. `migrated/<program>/` holds `<program>.py`, `analysis.md`, `syntax_review.md`, `validation_report.md`, `documentation.md`, `execution.log`, and `attempts/` (each version of the script plus each fix report). The Python outputs are written to `migrated/output/`.
+
+You can change these settings with environment variables (or in `.env`):
+- `SAS_AGENT_MODEL`: the model. Default `google_genai:gemini-3.8-flash`; any LangChain `init_chat_model` string works.
+- `SAS_AGENT_MAX_FIXES`: the maximum number of fix attempts. Default 3.
+- `SAS_AGENT_LLM_REVIEW=0`: skips the LLM code review.
+- `SAS_AGENT_RTOL` / `SAS_AGENT_ATOL`: the numeric tolerances.
+- `SAS_AGENT_EXEC_TIMEOUT`: the time limit for running a script.
+
+> The executor runs LLM-generated code on your machine. Run it inside the Codespace or a container.
+
 ---
 
 ## 📈 **Results & Key Findings**
