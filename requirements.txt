@@ -1,7 +1,18 @@
-langgraph
-langchain
-langchain-google-genai
-python-dotenv
-pandas
-numpy
-pytest
+# Python 3.10+ required.
+# Install: pip install -r requirements.txt
+
+# Agent orchestration and LLM access
+langgraph>=1.0,<2
+langchain>=1.0,<2
+langchain-core>=1.0,<2           # 1.x: AIMessage.text is a property (used in sas_agent/llm.py)
+langchain-google-genai>=4.0,<5   # Gemini provider for init_chat_model("google_genai:...")
+
+# Loads GOOGLE_API_KEY from .env
+python-dotenv>=1.0,<2
+
+# Data handling, used by the validator and by the generated Python scripts
+pandas>=2.2,<4
+numpy>=2.0,<3
+
+# Tests (python -m pytest)
+pytest>=8.0,<10
