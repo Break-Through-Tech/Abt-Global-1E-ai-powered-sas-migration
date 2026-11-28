@@ -80,8 +80,26 @@ def ask(llm: BaseChatModel, prompt: str) -> str:
 
 
 def extract_python(text: str) -> str:
-    """Return the longest ```python fenced block in an LLM reply."""
-    blocks = re.findall(r"```(?:python|py)?[ \t]*\n(.*?)```", text, flags=re.DOTALL)
-    if not blocks:
+    """Return the longest ```python fenced block in an LLM reply.
+
+    Fences are read line by line, so a closing ``` of another block (e.g. a quoted ```sas
+    snippet in the explanation) is never mistaken for the start of the code. Unlabeled
+    blocks are used only when there is no ```python / ```py block.
+    """
+    blocks: dict[str, list[str]] = {"python": [], "": []}
+    lang, lines, fence = None, [], ""
+    for line in text.splitlines():
+        m = re.match(r"^\s*(`{3,})\s*([\w+-]*)\s*$", line)
+        if lang is None:
+            if m:
+                fence, lang, lines = m.group(1), m.group(2).lower(), []
+        elif m and m.group(1) == fence and not m.group(2):
+            key = "python" if lang in ("python", "py", "python3") else lang
+            blocks.setdefault(key, []).append("\n".join(lines))
+            lang = None
+        else:
+            lines.append(line)
+    found = blocks["python"] or blocks[""]
+    if not found:
         raise ValueError("Model response contained no ```python code block")
-    return max(blocks, key=len).strip() + "\n"
+    return max(found, key=len).strip() + "\n"
