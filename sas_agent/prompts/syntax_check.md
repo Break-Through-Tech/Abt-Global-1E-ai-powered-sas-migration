@@ -13,7 +13,7 @@ You will receive one or more Python files (or code snippets). For each file you 
 - The file name (or `<snippet>` if none is provided)
 - The full source code, which you must treat as numbered lines starting at line 1
 
-If the Python version is not stated, assume Python 3.10+ and note that assumption in the summary.
+If the Python version is not stated, assume Python 3.12+ and note that assumption in the summary.
 
 ---
 
