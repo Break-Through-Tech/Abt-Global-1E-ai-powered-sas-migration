@@ -117,3 +117,34 @@ def test_static_check_allows_deterministic_numpy():
         "centers = np.array([1.0, 2.0])\nrandom_note = 'random'  # a name, not the module\n"
     )
     assert static_check(code) == []
+
+
+def _compare(tmp_path, sas_rows: list[str], py_rows: list[str], col: str = "x"):
+    from sas_agent.validator import compare_dataset
+
+    (tmp_path / "sas.csv").write_text("\n".join([f"PROVIDER_ID,{col}"] + sas_rows) + "\n")
+    (tmp_path / "py.csv").write_text("\n".join([f"PROVIDER_ID,{col}"] + py_rows) + "\n")
+    return compare_dataset("T", tmp_path / "sas.csv", tmp_path / "py.csv")
+
+
+def test_value_rounding_to_sas_exported_decimals_matches(tmp_path):
+    # SAS's PROC MEANS ODS table writes Mean with 6 decimals; Python keeps full precision.
+    r = _compare(tmp_path, ["010001,-0.073484", "010005,0.013108"],
+                 ["010001,-0.07348350342887427", "010005,0.01310779584368315"])
+    assert r.passed and r.rounded_columns == [("x", 6)]
+
+
+def test_difference_beyond_sas_last_decimal_still_fails(tmp_path):
+    r = _compare(tmp_path, ["010001,-0.073484"], ["010001,-0.0734856"])  # rounds to -0.073486
+    assert not r.passed
+
+
+def test_short_value_in_full_precision_column_is_not_loosened(tmp_path):
+    # 0.5 sits in a column SAS wrote with 10 decimals, so it is compared at 10, not 1.
+    r = _compare(tmp_path, ["010001,0.5", "010005,0.2961102941"], ["010001,0.52", "010005,0.2961102941"])
+    assert not r.passed and r.rounded_columns == []
+
+
+def test_integer_columns_stay_exact(tmp_path):
+    r = _compare(tmp_path, ["010001,4566"], ["010001,4566.4"])
+    assert not r.passed

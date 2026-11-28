@@ -11,7 +11,10 @@ Checks per dataset:
 - columns: missing, extra, and casing differences
 - rows aligned on a key column (PROVIDER_ID, _STAT_, ...) so row order doesn't matter;
   keys present on only one side are reported (e.g. lost leading zeros in PROVIDER_ID)
-- every cell: numeric columns within rtol/atol (missing == missing), other columns exactly
+- every cell: numeric columns within rtol/atol (missing == missing), other columns exactly.
+  When SAS exported a column with a fixed number of decimals (e.g. PROC MEANS' Mean as
+  -0.073484), a Python value that rounds to the SAS value also matches: the CSV holds no
+  more precision than that to compare against. Such columns are listed in the report.
 """
 
 from dataclasses import dataclass, field
@@ -47,6 +50,8 @@ class DatasetResult:
     only_in_sas: list[str] = field(default_factory=list)
     only_in_python: list[str] = field(default_factory=list)
     mismatches: list[ColumnMismatch] = field(default_factory=list)
+    # (SAS column, decimals) matched only after rounding Python to SAS's exported decimals
+    rounded_columns: list[tuple[str, int]] = field(default_factory=list)
     cells_total: int = 0
     cells_matched: int = 0
 
@@ -101,7 +106,7 @@ class ValidationReport:
                 f"{len(d.missing_columns)} | {len(d.extra_columns)} | {len(d.mismatches)} | {d.agreement:.4f}% |"
             )
         for d in self.datasets:
-            if d.passed and not d.case_differences and not d.extra_columns:
+            if d.passed and not d.case_differences and not d.extra_columns and not d.rounded_columns:
                 continue
             lines += ["", f"## {d.name}"]
             if d.error:
@@ -116,6 +121,9 @@ class ValidationReport:
             if d.case_differences:
                 diffs = ", ".join(f"{s} -> {p}" for s, p in d.case_differences)
                 lines.append(f"- Column name casing differs (warning): {diffs}")
+            if d.rounded_columns:
+                cols = ", ".join(f"{c} ({n} decimals)" for c, n in d.rounded_columns)
+                lines.append(f"- Compared at the precision SAS exported (note): {cols}")
             if d.only_in_sas:
                 lines.append(
                     f"- {len(d.only_in_sas)} {d.key} values in SAS but not Python, e.g. {d.only_in_sas[:5]}"
@@ -150,6 +158,19 @@ def _as_numeric(s: pd.Series) -> pd.Series | None:
     if nums[present].isna().any():
         return None
     return nums
+
+
+def _exported_decimals(s: pd.Series) -> int | None:
+    """Decimals SAS wrote for a numeric column: the most found in any value.
+
+    None when no value has a decimal point (integer columns stay exact) or a value is in
+    exponent notation. Taking the column maximum keeps a short value such as 0.5 in a
+    full-precision column from loosening its comparison.
+    """
+    present = s[~s.isin(_MISSING)]
+    if present.empty or present.str.contains(r"[eE]").any() or not present.str.contains(r"\.").any():
+        return None
+    return int(present.str.extract(r"\.(\d*)$")[0].fillna("").str.len().max())
 
 
 def compare_dataset(name: str, expected_path: Path, actual_path: Path | None) -> DatasetResult:
@@ -213,8 +234,16 @@ def compare_dataset(name: str, expected_path: Path, actual_path: Path | None) ->
         max_diff = None
         if s_num is not None and p_num is not None:
             both_missing = s_num.isna() & p_num.isna()
-            close = np.isclose(s_num, p_num, rtol=config.RTOL, atol=config.ATOL, equal_nan=False)
-            match = both_missing | pd.Series(close)
+            close = pd.Series(np.isclose(s_num, p_num, rtol=config.RTOL, atol=config.ATOL, equal_nan=False))
+            decimals = _exported_decimals(s)
+            if decimals is not None:
+                # Within half a unit of SAS's last exported decimal (plus float noise).
+                half_unit = 0.5 * 10.0**-decimals
+                rounded = (s_num - p_num).abs() <= half_unit * (1 + 1e-9)
+                if (rounded & ~close).any():
+                    result.rounded_columns.append((s_col, decimals))
+                close = close | rounded
+            match = both_missing | close
             diffs = (s_num - p_num).abs()[~match]
             if diffs.notna().any():
                 max_diff = float(diffs.max())
