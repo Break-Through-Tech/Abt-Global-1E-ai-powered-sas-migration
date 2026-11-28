@@ -1,13 +1,18 @@
-#__pycache__/
-#.env
+# Secrets
+.env
+.env.*
+!.env_template
 
-#Python Cache files
-pycache/
+# Python cache files
+__pycache__/
 *.py[cod]
 
-#Virtual environment
+# Virtual environment
 .venv/
 venv/
 
-#Locak development files
+# Local development files
 .vscode/
+
+# Agent-generated artifacts (translations, reports, docs, run outputs)
+migrated/
