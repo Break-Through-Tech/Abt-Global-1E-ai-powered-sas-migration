@@ -29,6 +29,7 @@ def static_check(code: str, filename: str = "<generated>") -> list[str]:
         return [f"SyntaxError at {filename}:{e.lineno}:{e.offset}: {e.msg}\n    {(e.text or '').rstrip()}"]
 
     problems = []
+    problems += _randomness_problems(tree)
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             modules = [alias.name for alias in node.names]
@@ -45,6 +46,41 @@ def static_check(code: str, filename: str = "<generated>") -> list[str]:
                 )
     if "SAS_INPUT_DIR" not in code or "SAS_OUTPUT_DIR" not in code:
         problems.append("The script must read SAS_INPUT_DIR and SAS_OUTPUT_DIR from the environment (runtime contract).")
+    return problems
+
+
+_NO_RANDOM = (
+    "uses randomness, which the runtime contract forbids: the SAS pipeline is deterministic "
+    "(FASTCLUS SEED= is a dataset of initial centers, not a random seed)."
+)
+
+
+def _randomness_problems(tree: ast.AST) -> list[str]:
+    """Flag `random`, `numpy.random`, and `np.random` / `numpy.random` attribute access."""
+    numpy_aliases = {"numpy"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            numpy_aliases |= {a.asname or a.name for a in node.names if a.name == "numpy"}
+
+    problems = []
+    for node in ast.walk(tree):
+        bad = None
+        if isinstance(node, ast.Import):
+            bad = next((a.name for a in node.names if a.name.split(".")[0] == "random" or a.name.startswith("numpy.random")), None)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            if node.module.split(".")[0] == "random" or node.module.startswith("numpy.random"):
+                bad = node.module
+            elif node.module == "numpy" and any(a.name == "random" for a in node.names):
+                bad = "numpy.random"
+        elif (
+            isinstance(node, ast.Attribute)
+            and node.attr == "random"
+            and isinstance(node.value, ast.Name)
+            and node.value.id in numpy_aliases
+        ):
+            bad = f"{node.value.id}.random"
+        if bad:
+            problems.append(f"Line {node.lineno}: {bad} {_NO_RANDOM}")
     return problems
 
 

@@ -47,12 +47,23 @@ because library k-means implementations do not reproduce its results.
 
 Implement data transformations and calculations using pandas wherever possible.
 
-## 7. Required Output Datasets
+## 7. Determinism (no randomness)
+
+The pipeline is fully deterministic, and the Python must be too.
+
+- In PROC FASTCLUS, `SEED=<dataset>` is **not** a random-number seed. It names a dataset of
+  **initial cluster centers**: first the medians of the summary-score quintiles, then the
+  centers from the first FASTCLUS pass. Use exactly those values as the starting centers.
+- Do not use random initialization, sampling, or shuffling anywhere. Do not import `random`
+  or use `numpy.random` (including `np.random.seed`, `default_rng`, or `RandomState`).
+  Scripts that do so are rejected before they run.
+
+## 8. Required Output Datasets
 
 The program must produce the following datasets:
 
 {outputs}
 
-## 8. Final Execution Requirement
+## 9. Final Execution Requirement
 
 Generate a standalone Python script that follows the input/output conventions and library restrictions described above.

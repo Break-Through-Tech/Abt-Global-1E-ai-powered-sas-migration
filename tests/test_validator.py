@@ -89,3 +89,31 @@ def test_static_check():
     assert "SyntaxError" in static_check("def f(:\n")[0]
     assert any("sklearn" in p for p in static_check(good + "from sklearn.cluster import KMeans\n"))
     assert any("SAS_OUTPUT_DIR" in p for p in static_check("import pandas\n"))
+
+
+@pytest.mark.parametrize(
+    "snippet",
+    [
+        "import random\n",
+        "from random import choice\n",
+        "import numpy as np\nnp.random.seed(42)\n",
+        "import numpy as xp\nrng = xp.random.default_rng(0)\n",
+        "import numpy\nnumpy.random.rand(5)\n",
+        "from numpy import random\n",
+        "from numpy.random import RandomState\n",
+        "import numpy.random\n",
+    ],
+)
+def test_static_check_rejects_randomness(snippet):
+    code = "import os\nos.environ['SAS_INPUT_DIR']; os.environ['SAS_OUTPUT_DIR']\n" + snippet
+    problems = static_check(code)
+    assert any("randomness" in p for p in problems), problems
+
+
+def test_static_check_allows_deterministic_numpy():
+    code = (
+        "import os\nimport numpy as np\n"
+        "os.environ['SAS_INPUT_DIR']; os.environ['SAS_OUTPUT_DIR']\n"
+        "centers = np.array([1.0, 2.0])\nrandom_note = 'random'  # a name, not the module\n"
+    )
+    assert static_check(code) == []
