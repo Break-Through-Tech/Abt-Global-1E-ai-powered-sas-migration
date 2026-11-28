@@ -34,6 +34,14 @@ RUN_OUTPUT_DIR = Path(os.getenv("SAS_OUTPUT_DIR", MIGRATED_DIR / "output"))
 # (reads GOOGLE_API_KEY). Model codes: https://ai.google.dev/gemini-api/docs/models
 MODEL = os.getenv("SAS_AGENT_MODEL", "google_genai:gemini-3.8-flash")
 
+# Seconds one LLM call may take before it is abandoned, and how many times a failed or
+# timed-out call is retried. The Gemini client's own default is 6 retries, which let one
+# stalled call wait for well over an hour without any output.
+LLM_TIMEOUT = int(os.getenv("SAS_AGENT_LLM_TIMEOUT", "600"))
+LLM_MAX_RETRIES = int(os.getenv("SAS_AGENT_LLM_RETRIES", "1"))
+# Optional cap on Gemini's thinking tokens per call (unset = the model's default).
+THINKING_BUDGET = int(os.environ["SAS_AGENT_THINKING_BUDGET"]) if os.getenv("SAS_AGENT_THINKING_BUDGET") else None
+
 # How many times the fixer may rewrite a program before we give up on it.
 MAX_FIX_ATTEMPTS = int(os.getenv("SAS_AGENT_MAX_FIXES", "3"))
 # Seconds a generated script may run before it is killed.

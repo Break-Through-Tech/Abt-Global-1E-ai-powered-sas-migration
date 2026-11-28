@@ -1,6 +1,7 @@
 """Shared LLM helpers used by every agent node."""
 
 import re
+import time
 
 from langchain.chat_models import init_chat_model
 from langchain_core.language_models import BaseChatModel
@@ -24,12 +25,50 @@ def build_llm() -> BaseChatModel:
       first .invoke().
     - build_graph(llm=...) accepts any other chat model instead (e.g. a fake one for tests).
     """
-    # Long prompts + long scripts with thinking can take minutes; don't time out early.
-    return init_chat_model(config.MODEL, timeout=900)
+    kwargs: dict = dict(timeout=config.LLM_TIMEOUT, max_retries=config.LLM_MAX_RETRIES)
+    if config.MODEL.startswith("google_genai:"):
+        # Stream Gemini's thinking too, so a long call shows progress instead of silence.
+        # response.text still returns only the answer, not the thoughts.
+        kwargs["include_thoughts"] = True
+        if config.THINKING_BUDGET is not None:
+            kwargs["thinking_budget"] = config.THINKING_BUDGET
+    return init_chat_model(config.MODEL, **kwargs)
+
+
+PROGRESS_EVERY = 15  # seconds between progress lines while a call streams
+
+
+def _block_kinds(chunk) -> set[str]:
+    if isinstance(chunk.content, list):
+        return {b.get("type", "text") if isinstance(b, dict) else "text" for b in chunk.content}
+    return {"text"} if chunk.content else set()
 
 
 def ask(llm: BaseChatModel, prompt: str) -> str:
-    response = llm.invoke([SystemMessage(prompts.SYSTEM), HumanMessage(prompt)])
+    """Send one prompt, streaming the reply and printing a progress line every few seconds."""
+    start = last_print = time.monotonic()
+    response = None
+    thinking_chunks = 0
+    for chunk in llm.stream([SystemMessage(prompts.SYSTEM), HumanMessage(prompt)]):
+        response = chunk if response is None else response + chunk
+        if "thinking" in _block_kinds(chunk):
+            thinking_chunks += 1
+        now = time.monotonic()
+        if now - last_print >= PROGRESS_EVERY:
+            written = len(response.text)
+            phase = f"writing ({written:,} chars)" if written else f"thinking ({thinking_chunks} chunks)"
+            print(f"    [llm] {now - start:4.0f}s {phase}", flush=True)
+            last_print = now
+    if response is None:
+        raise RuntimeError("Model returned an empty response stream")
+
+    usage = response.usage_metadata or {}
+    reasoning = (usage.get("output_token_details") or {}).get("reasoning", 0)
+    print(
+        f"    [llm] done in {time.monotonic() - start:.0f}s: {usage.get('input_tokens', '?')} in, "
+        f"{usage.get('output_tokens', '?')} out ({reasoning} of them thinking)",
+        flush=True,
+    )
     finish_reason = response.response_metadata.get("finish_reason")
     if finish_reason in _BLOCKED:
         raise RuntimeError(f"Model blocked the response (finish_reason={finish_reason})")

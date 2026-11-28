@@ -8,9 +8,15 @@
 import argparse
 import os
 import sys
+import time
+from datetime import datetime
 
 from . import config, documenter, validator
 from .graph import build_graph, recursion_limit
+
+
+def _now() -> str:
+    return datetime.now().strftime("%H:%M:%S")
 
 
 def main() -> int:
@@ -39,6 +45,8 @@ def main() -> int:
         print("GOOGLE_API_KEY is not set. Add it to .env at the repo root (or as a Codespaces secret).")
         return 2
 
+    # Print progress line by line even when stdout is a pipe or a log file.
+    sys.stdout.reconfigure(line_buffering=True)
     app = build_graph()
     # Include already-translated earlier programs as context, even if not re-run this time.
     prior_code: dict[str, str] = {}
@@ -49,8 +57,9 @@ def main() -> int:
 
     results = {}
     for program_id in args.programs:
-        print(f"=== Migrating {program_id} with {config.MODEL} ===")
+        print(f"{_now()} === Migrating {program_id} with {config.MODEL} ===")
         state = {}
+        step_start = time.monotonic()
         for mode, chunk in app.stream(
             {"program_id": program_id, "prior_code": dict(prior_code)},
             {"recursion_limit": recursion_limit()},
@@ -63,7 +72,8 @@ def main() -> int:
                         note = f" -> FAILED ({update['failed_stage']})"
                     elif node == "validate":
                         note = f" -> PASSED ({update['agreement']:.4f}% agreement)"
-                    print(f"[{program_id}] {node}{note}")
+                    print(f"{_now()} [{program_id}] {node}{note} ({time.monotonic() - step_start:.0f}s)")
+                    step_start = time.monotonic()
             else:
                 state = chunk
         results[program_id] = state
