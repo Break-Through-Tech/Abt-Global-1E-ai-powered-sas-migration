@@ -13,7 +13,7 @@ from . import config, prompts
 _BLOCKED = {"SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"}
 
 
-def build_llm() -> BaseChatModel:
+def build_llm(thinking_level: str | None = None) -> BaseChatModel:
     """Create the chat model used by every LLM node.
 
     - config.MODEL is "provider:model", e.g. "google_genai:gemini-3.8-flash". init_chat_model
@@ -24,14 +24,16 @@ def build_llm() -> BaseChatModel:
     - Creating the object makes no network call; a bad key or model name only fails on the
       first .invoke().
     - build_graph(llm=...) accepts any other chat model instead (e.g. a fake one for tests).
+    - thinking_level ("low" / "medium" / "high") limits how long Gemini thinks before
+      answering; None keeps the model's default.
     """
     kwargs: dict = dict(timeout=config.LLM_TIMEOUT, max_retries=config.LLM_MAX_RETRIES)
     if config.MODEL.startswith("google_genai:"):
         # Stream Gemini's thinking too, so a long call shows progress instead of silence.
         # response.text still returns only the answer, not the thoughts.
         kwargs["include_thoughts"] = True
-        if config.THINKING_BUDGET is not None:
-            kwargs["thinking_budget"] = config.THINKING_BUDGET
+        if thinking_level:
+            kwargs["thinking_level"] = thinking_level
     return init_chat_model(config.MODEL, **kwargs)
 
 

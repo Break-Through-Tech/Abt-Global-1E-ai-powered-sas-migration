@@ -45,6 +45,25 @@ Do not use SciPy, scikit-learn, or other third-party libraries. In particular, i
 SAS PROC FASTCLUS k-means by hand (seeds, `strict=` handling, and convergence as SAS does),
 because library k-means implementations do not reproduce its results.
 
+If the program uses PROC FASTCLUS (the `%kmeans` macro), put the clustering in exactly these
+two top-level functions, with these names and parameters:
+
+```python
+def fastclus(values, seeds, maxiter=1000, converge=0.0, strict=None):
+    """One PROC FASTCLUS run on 1-D values. Returns (labels, centers): a 0-based cluster
+    index per value, and the final cluster centers in seed order."""
+
+def kmeans_stars(df, score_col="summary_score"):
+    """The %kmeans macro for one peer group: quintile-median seeds, a first FASTCLUS pass,
+    a second pass with strict=1 seeded by the first, then stars 1-5 by ascending cluster
+    mean. Returns a pandas Series of stars aligned to df.index."""
+```
+
+- Call `kmeans_stars` once per peer group (`cnt_grp`), as the SAS program calls `%kmeans`.
+- Both functions must be self-contained: they may use imports and other top-level
+  functions, but not module-level variables, data read by the script, or environment
+  variables. They are tested on their own against SAS's star ratings.
+
 Implement data transformations and calculations using pandas wherever possible.
 
 ## 7. Determinism (no randomness)

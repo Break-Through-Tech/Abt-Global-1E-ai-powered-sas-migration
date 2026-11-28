@@ -45,12 +45,18 @@ def recursion_limit() -> int:
     return 12 + 6 * config.MAX_FIX_ATTEMPTS
 
 
-def build_graph(llm: BaseChatModel | None = None):
+def build_graph(llm: BaseChatModel | None = None, light_llm: BaseChatModel | None = None):
     """Define the nodes, wire them together, and compile the workflow into a runnable app.
 
     The nodes are defined inside this function so they can use `llm` and `macros` directly
     (a closure); that keeps the model out of the state and lets tests pass in a fake model.
+
+    `llm` does the hard work (analyze, translate, fix). `light_llm` does the syntax review
+    and the documentation with less thinking (config.LIGHT_THINKING_LEVEL); it defaults to
+    `llm` when a model is passed in.
     """
+    if light_llm is None:
+        light_llm = llm or build_llm(config.LIGHT_THINKING_LEVEL or None)
     llm = llm or build_llm()
     # Every SAS program %INCLUDEs Star_Macros.sas, so the model needs it to understand
     # macro calls like %keep_hos. Read once and reused for every prompt.
@@ -100,7 +106,7 @@ def build_graph(llm: BaseChatModel | None = None):
         update: dict = {"failed_stage": None, "review": "(LLM review not run)"}
         if config.LLM_CODE_REVIEW and not problems:
             review = syntax_checker.llm_review(
-                llm, python_code=state["code"], python_file=script_path(state).name, **ctx(state)
+                light_llm, python_code=state["code"], python_file=script_path(state).name, **ctx(state)
             )
             (out_dir(state) / "syntax_review.md").write_text(review)
             update["review"] = review
@@ -153,7 +159,7 @@ def build_graph(llm: BaseChatModel | None = None):
         status = "validated" if stage is None else f"failed at {stage}"
         validation = state.get("validation") or f"Validation did not run: the script failed at {stage}.\n\n{state.get('failure', '')}"
         doc = documenter.document_program(
-            llm,
+            light_llm,
             python_code=state["code"],
             analysis=state["analysis"],
             validation=f"Final status: {status} after {state.get('attempts', 0)} fix attempt(s).\n\n{validation}",

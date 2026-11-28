@@ -39,8 +39,11 @@ MODEL = os.getenv("SAS_AGENT_MODEL", "google_genai:gemini-3.8-flash")
 # stalled call wait for well over an hour without any output.
 LLM_TIMEOUT = int(os.getenv("SAS_AGENT_LLM_TIMEOUT", "600"))
 LLM_MAX_RETRIES = int(os.getenv("SAS_AGENT_LLM_RETRIES", "1"))
-# Optional cap on Gemini's thinking tokens per call (unset = the model's default).
-THINKING_BUDGET = int(os.environ["SAS_AGENT_THINKING_BUDGET"]) if os.getenv("SAS_AGENT_THINKING_BUDGET") else None
+# Gemini thinking level for the lighter LLM steps: the syntax review and the documentation.
+# analyze / translate / fix always use the model's default (deepest) thinking. Gemini 3
+# models take "low", "medium" or "high" here; gemini-3.8-flash rejects "minimal".
+# Set to "" to use the model's default everywhere.
+LIGHT_THINKING_LEVEL = os.getenv("SAS_AGENT_LIGHT_THINKING", "low")
 
 # How many times the fixer may rewrite a program before we give up on it.
 MAX_FIX_ATTEMPTS = int(os.getenv("SAS_AGENT_MAX_FIXES", "3"))
