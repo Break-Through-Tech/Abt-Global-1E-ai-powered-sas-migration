@@ -19,6 +19,7 @@ Programs that call %kmeans (program 2) either reuse the verified k-means or have
 write one, which is saved once it matches SAS; see kmeans.py.
 """
 
+import shutil
 from typing import TypedDict
 
 from langchain_core.language_models import BaseChatModel
@@ -90,7 +91,17 @@ def build_graph(llm: BaseChatModel | None = None, light_llm: BaseChatModel | Non
 
     # ---- Migrator ---------------------------------------------------------------------
 
+    # Files from an earlier run that this run might not overwrite, and so would be mistaken
+    # for this run's: earlier versions/fix reports, and reports only some runs write.
+    stale = ["attempts", "syntax_review.md", "kmeans_check.md"]
+
     def analyze(state: MigrationState) -> dict:
+        for name in stale:
+            path = out_dir(state) / name
+            if path.is_dir():
+                shutil.rmtree(path)
+            elif path.exists():
+                path.unlink()
         # Read or write the k-means: decided before any prompt, since it changes the contract.
         mode, reason = kmeans.choose_mode(state["program_id"])
         note = ""
@@ -109,7 +120,7 @@ def build_graph(llm: BaseChatModel | None = None, light_llm: BaseChatModel | Non
 
     def save(state: MigrationState) -> dict:
         script_path(state).write_text(state["code"])
-        # Keep every version so you can diff what the fixer changed.
+        # Keep every version of this run so you can diff what the fixer changed.
         history = out_dir(state) / "attempts"
         history.mkdir(exist_ok=True)
         (history / f"{state['program_id']}_v{state.get('attempts', 0)}.py").write_text(state["code"])

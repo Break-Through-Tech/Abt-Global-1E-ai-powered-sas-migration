@@ -118,10 +118,23 @@ def prepare(source: Path) -> tuple[str, dict, KmeansReport]:
     return module, meta, report
 
 
-def write(module: str, meta: dict, verified_dir: Path | None = None) -> Path:
+def write(module: str, meta: dict, verified_dir: Path | None = None, source_code: str | None = None) -> Path:
+    """Write fastclus.py and fastclus.json, plus a copy of the whole source script.
+
+    The source copy goes to history/fastclus_source_<promoted_at>.py and is named in the
+    JSON, so the script the k-means came from survives later runs (migrated/ is git-ignored
+    and overwritten).
+    """
     verified_dir = verified_dir or VERIFIED_DIR
     verified_dir.mkdir(parents=True, exist_ok=True)
     (verified_dir / "__init__.py").touch()
+    if source_code is not None:
+        stamp = re.sub(r"[^0-9A-Za-z]", "", meta.get("promoted_at", "")) or "unknown"
+        history = verified_dir / "history"
+        history.mkdir(exist_ok=True)
+        copy = history / f"fastclus_source_{stamp}.py"
+        copy.write_text(source_code)
+        meta = {**meta, "source_copy": f"history/{copy.name}"}
     (verified_dir / "fastclus.py").write_text(module)
     (verified_dir / "fastclus.json").write_text(json.dumps(meta, indent=2) + "\n")
     return verified_dir / "fastclus.py"
@@ -141,6 +154,6 @@ def promote_fastclus(source: Path, *, assume_yes: bool = False, verified_dir: Pa
         if answer.strip().lower() not in ("y", "yes"):
             print("Not saved.")
             return 1
-    path = write(module, meta, verified_dir)
+    path = write(module, meta, verified_dir, source_code=source.read_text())
     print(f"Saved {path} and {path.with_suffix('.json').name}. Commit both to keep them.")
     return 0

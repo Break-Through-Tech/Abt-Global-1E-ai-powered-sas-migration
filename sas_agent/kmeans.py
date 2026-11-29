@@ -135,5 +135,5 @@ def save_written(script) -> str:
         for suffix in (".py", ".json"):
             if old.with_suffix(suffix).exists():
                 shutil.copy(old.with_suffix(suffix), history / f"{MODULE}_{stamp}{suffix}")
-    path = promote.write(module, meta)
+    path = promote.write(module, meta, source_code=script.read_text())
     return f"saved the new k-means to {path.relative_to(config.REPO_ROOT) if path.is_relative_to(config.REPO_ROOT) else path}"

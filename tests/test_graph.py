@@ -96,3 +96,19 @@ def test_gives_up_after_max_attempts_and_still_documents(sandbox, fake_llm, monk
     doc_prompt = next(p for p in llm.prompts if "# Migration Documentation" in p)
     assert "failed at execution" in doc_prompt
     assert (config.MIGRATED_DIR / "program1" / "documentation.md").exists()
+
+
+def test_new_run_clears_versions_left_by_an_earlier_run(sandbox, fake_llm, monkeypatch):
+    monkeypatch.setattr(config, "LLM_CODE_REVIEW", False)
+    out = config.program_dir("program0")
+    (out / "attempts").mkdir()
+    (out / "attempts" / "program0_v1.py").write_text("# from an earlier run")
+    (out / "attempts" / "fix_report_1.md").write_text("earlier fix")
+    (out / "syntax_review.md").write_text("earlier review")
+
+    llm = fake_llm(make_handler("program0", translation=stub_script("program0"), fixes=[]))
+    state = migrate_program("program0", llm=llm)
+
+    assert state["status"] == "validated" and state["attempts"] == 0
+    assert sorted(p.name for p in (out / "attempts").iterdir()) == ["program0_v0.py"]
+    assert not (out / "syntax_review.md").exists()  # review was off this run

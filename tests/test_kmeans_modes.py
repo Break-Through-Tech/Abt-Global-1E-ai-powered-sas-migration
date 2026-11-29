@@ -96,7 +96,11 @@ def test_write_mode_saves_the_new_kmeans_and_keeps_the_old_one(sandbox, fake_llm
     new_meta = json.loads(meta_path.read_text())
     assert new_meta["kmeans_macro_sha256"] == promote.kmeans_macro_hash()
     assert "strict=1)" in (promote.VERIFIED_DIR / "fastclus.py").read_text()  # the REFERENCE version
-    assert len(list((promote.VERIFIED_DIR / "history").glob("fastclus_*.py"))) == 1
+    history = promote.VERIFIED_DIR / "history"
+    assert len([p for p in history.glob("fastclus_*.py") if "_source_" not in p.name]) == 1  # the old module
+    # The whole script it came from is kept, since migrated/ is overwritten by later runs.
+    source_copy = promote.VERIFIED_DIR / new_meta["source_copy"]
+    assert source_copy.read_text() == (config.MIGRATED_DIR / "program2" / "program2.py").read_text()
     assert kmeans.choose_mode("program2")[0] == kmeans.REUSE  # the next run reuses it
 
 
