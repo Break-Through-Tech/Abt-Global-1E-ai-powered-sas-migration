@@ -9,9 +9,10 @@ import argparse
 import os
 import sys
 import time
+from pathlib import Path
 from datetime import datetime
 
-from . import config, documenter, validator
+from . import config, documenter, promote, validator
 from .graph import build_graph, recursion_limit
 
 
@@ -27,7 +28,18 @@ def main() -> int:
         "--validate-only", action="store_true",
         help="only compare the outputs already in the run output folder with the SAS outputs",
     )
+    parser.add_argument(
+        "--promote", choices=["fastclus"],
+        help="save a k-means that matches SAS's stars to sas_agent/verified/ for reuse",
+    )
+    parser.add_argument(
+        "--from", dest="promote_from", type=Path, default=config.MIGRATED_DIR / "program2" / "program2.py",
+        help="script to promote from (default: migrated/program2/program2.py)",
+    )
+    parser.add_argument("--yes", action="store_true", help="with --promote: save without asking")
     args = parser.parse_args()
+    if args.promote:
+        return promote.promote_fastclus(args.promote_from, assume_yes=args.yes)
     for program_id in args.programs:
         config.get_program(program_id)  # fail fast on typos
 
