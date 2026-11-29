@@ -6,7 +6,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import config
+from . import config, promote
 
 
 @dataclass
@@ -60,6 +60,10 @@ def run_script(script: Path, outputs: list[str]) -> ExecutionResult:
         **os.environ,
         "SAS_INPUT_DIR": str(config.SAS_INPUT_DIR),
         "SAS_OUTPUT_DIR": str(config.RUN_OUTPUT_DIR),
+        # Lets a script `from fastclus import kmeans_stars` (the verified k-means).
+        "PYTHONPATH": os.pathsep.join(
+            [str(promote.VERIFIED_DIR)] + ([os.environ["PYTHONPATH"]] if os.environ.get("PYTHONPATH") else [])
+        ),
     }
     try:
         proc = subprocess.run(

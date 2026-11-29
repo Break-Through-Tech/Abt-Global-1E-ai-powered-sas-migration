@@ -14,15 +14,19 @@ import sys
 
 from langchain_core.language_models import BaseChatModel
 
-from . import prompts
+from . import kmeans, prompts
 from .llm import ask
 
 # Top-level modules the runtime contract allows (plus the standard library).
 ALLOWED_THIRD_PARTY = {"pandas", "numpy"}
 
 
-def static_check(code: str, filename: str = "<generated>") -> list[str]:
-    """Return a list of blocking problems; empty means the code is OK to run."""
+def static_check(code: str, filename: str = "<generated>", kmeans_mode: str | None = None) -> list[str]:
+    """Return a list of blocking problems; empty means the code is OK to run.
+
+    kmeans_mode "reuse" allows (and requires) importing the verified k-means module and
+    forbids redefining it; see kmeans.py.
+    """
     try:
         tree = ast.parse(code, filename=filename)
     except SyntaxError as e:
@@ -39,13 +43,37 @@ def static_check(code: str, filename: str = "<generated>") -> list[str]:
             continue
         for module in modules:
             top = module.split(".")[0]
+            if kmeans_mode == kmeans.REUSE and top == kmeans.MODULE:
+                continue
             if top not in sys.stdlib_module_names and top not in ALLOWED_THIRD_PARTY:
                 problems.append(
                     f"Line {node.lineno}: imports {module!r}, which the runtime contract does not allow "
                     f"(allowed: standard library, {', '.join(sorted(ALLOWED_THIRD_PARTY))})."
                 )
+    if kmeans_mode == kmeans.REUSE:
+        problems += _kmeans_reuse_problems(tree)
     if "SAS_INPUT_DIR" not in code or "SAS_OUTPUT_DIR" not in code:
         problems.append("The script must read SAS_INPUT_DIR and SAS_OUTPUT_DIR from the environment (runtime contract).")
+    return problems
+
+
+def _kmeans_reuse_problems(tree: ast.Module) -> list[str]:
+    problems = []
+    imports_it = any(
+        (isinstance(n, ast.ImportFrom) and n.module == kmeans.MODULE)
+        or (isinstance(n, ast.Import) and any(a.name == kmeans.MODULE for a in n.names))
+        for n in ast.walk(tree)
+    )
+    if not imports_it:
+        problems.append(
+            f"The runtime contract requires importing the verified k-means (`from {kmeans.MODULE} import "
+            "kmeans_stars`) instead of implementing it."
+        )
+    for n in ast.walk(tree):
+        if isinstance(n, ast.FunctionDef) and n.name in ("fastclus", "kmeans_stars"):
+            problems.append(
+                f"Line {n.lineno}: defines {n.name}(); use the verified module's version instead (runtime contract)."
+            )
     return problems
 
 

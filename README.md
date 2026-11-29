@@ -113,8 +113,14 @@ echo "GOOGLE_API_KEY=your-key" > .env          # never commit this file
 python -m sas_agent                            # migrate the whole pipeline
 python -m sas_agent program1 program2          # re-run later programs (earlier ones must have run)
 python -m sas_agent --validate-only            # re-check existing outputs, no LLM calls
+python -m sas_agent --promote fastclus         # save program 2's k-means to sas_agent/verified/ by hand
 python -m pytest                               # tests (fake LLM, no API key needed)
 ```
+
+**K-means (PROC FASTCLUS): read or write.** Program 2 calls `%kmeans`. Before translating it, the pipeline checks `sas_agent/verified/fastclus.py`. The check passes if the `%kmeans` macro is unchanged since the module was saved, and the module still reproduces every star in `STAR_2025JUL.csv`.
+- **Check passes:** the generated script imports the saved module (`from fastclus import kmeans_stars`) instead of writing its own k-means.
+- **Check fails, or the module breaks while the script runs:** Gemini writes `fastclus()` and `kmeans_stars()` itself. When the program fails validation, the fixer also gets a per-peer-group comparison of the stars with SAS (`kmeans_check.md`).
+- **After a new k-means is written:** once it matches every SAS star and the program validates, it is saved as the new `verified/fastclus.py`. The previous version moves to `verified/history/`. Review the change and commit it.
 
 Results are written to `migrated/` (git-ignored). `migrated/README.md` gives a status table for each program. `migrated/<program>/` holds `<program>.py`, `analysis.md`, `syntax_review.md`, `validation_report.md`, `documentation.md`, `execution.log`, and `attempts/` (each version of the script plus each fix report). The Python outputs are written to `migrated/output/`.
 
@@ -124,6 +130,8 @@ You can change these settings with environment variables (or in `.env`):
 - `SAS_AGENT_LLM_REVIEW=0`: skips the LLM code review.
 - `SAS_AGENT_RTOL` / `SAS_AGENT_ATOL`: the numeric tolerances.
 - `SAS_AGENT_EXEC_TIMEOUT`: the time limit for running a script.
+- `SAS_AGENT_LLM_TIMEOUT` / `SAS_AGENT_LLM_RETRIES`: the time limit and retries for one Gemini call. Defaults 600s and 1.
+- `SAS_AGENT_LIGHT_THINKING`: Gemini's thinking level for the code review and the documentation. Default `low`; `""` uses the model default.
 
 > The executor runs LLM-generated code on your machine. Run it inside the Codespace or a container.
 

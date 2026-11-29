@@ -6,7 +6,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
-from sas_agent import config
+from sas_agent import config, promote
 
 
 @pytest.fixture
@@ -15,6 +15,13 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "MIGRATED_DIR", tmp_path / "migrated")
     monkeypatch.setattr(config, "RUN_OUTPUT_DIR", tmp_path / "migrated" / "output")
     config.RUN_OUTPUT_DIR.mkdir(parents=True)
+    # A copy of sas_agent/verified/, so tests never overwrite the committed k-means.
+    verified = tmp_path / "verified"
+    if promote.VERIFIED_DIR.exists():
+        shutil.copytree(promote.VERIFIED_DIR, verified, ignore=shutil.ignore_patterns("__pycache__"))
+    else:
+        verified.mkdir()
+    monkeypatch.setattr(promote, "VERIFIED_DIR", verified)
     return tmp_path
 
 

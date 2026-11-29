@@ -14,6 +14,9 @@
 - document              Documentation agent (PR #15): documentation.md
 
 When attempts run out, the program still gets documented, with a failed status.
+
+Programs that call %kmeans (program 2) either reuse the verified k-means or have Gemini
+write one, which is saved once it matches SAS; see kmeans.py.
 """
 
 from typing import TypedDict
@@ -21,7 +24,7 @@ from typing import TypedDict
 from langchain_core.language_models import BaseChatModel
 from langgraph.graph import END, START, StateGraph
 
-from . import config, documenter, executor, prompts, syntax_checker, validator
+from . import config, documenter, executor, kmeans, prompts, syntax_checker, validator
 from .llm import ask, build_llm, extract_python
 
 
@@ -38,6 +41,8 @@ class MigrationState(TypedDict, total=False):
     validation: str  # latest validation report (markdown)
     agreement: float  # % of SAS cells reproduced
     status: str  # final: "validated" or "failed at <stage>"
+    kmeans_mode: str | None  # "reuse" / "write" for programs that call %kmeans (kmeans.py)
+    kmeans_note: str  # what happened with the k-means, for the log and the documentation
 
 
 def recursion_limit() -> int:
@@ -69,7 +74,11 @@ def build_graph(llm: BaseChatModel | None = None, light_llm: BaseChatModel | Non
             sas_file=program.sas_file,
             sas_code=program.path.read_text(errors="replace"),
             macros=macros,
-            contract=prompts.fill(prompts.RUNTIME_CONTRACT, outputs=", ".join(program.outputs)),
+            contract=prompts.fill(
+                prompts.RUNTIME_CONTRACT,
+                outputs=", ".join(program.outputs),
+                kmeans=kmeans.contract_section(state.get("kmeans_mode")),
+            ),
             prior=prompts.format_prior(state.get("prior_code", {})),
         )
 
@@ -82,10 +91,17 @@ def build_graph(llm: BaseChatModel | None = None, light_llm: BaseChatModel | Non
     # ---- Migrator ---------------------------------------------------------------------
 
     def analyze(state: MigrationState) -> dict:
+        # Read or write the k-means: decided before any prompt, since it changes the contract.
+        mode, reason = kmeans.choose_mode(state["program_id"])
+        note = ""
+        if mode is not None:
+            note = f"k-means: {'reusing verified/fastclus.py' if mode == kmeans.REUSE else 'Gemini writes it'} ({reason})"
+            print(f"[{state['program_id']}] {note}", flush=True)
+        state = {**state, "kmeans_mode": mode}
         analysis = ask(llm, prompts.fill(prompts.ANALYZE, **ctx(state)))
         # Written immediately so it can be read while translate runs, and survives a failure.
         (out_dir(state) / "analysis.md").write_text(analysis)
-        return {"analysis": analysis, "attempts": 0}
+        return {"analysis": analysis, "attempts": 0, "kmeans_mode": mode, "kmeans_note": note}
 
     def translate(state: MigrationState) -> dict:
         reply = ask(llm, prompts.fill(prompts.TRANSLATE, analysis=state["analysis"], **ctx(state)))
@@ -102,7 +118,7 @@ def build_graph(llm: BaseChatModel | None = None, light_llm: BaseChatModel | Non
     # ---- Checks (each sets failed_stage to None on success) ---------------------------
 
     def syntax_check(state: MigrationState) -> dict:
-        problems = syntax_checker.static_check(state["code"], script_path(state).name)
+        problems = syntax_checker.static_check(state["code"], script_path(state).name, state.get("kmeans_mode"))
         update: dict = {"failed_stage": None, "review": "(LLM review not run)"}
         if config.LLM_CODE_REVIEW and not problems:
             review = syntax_checker.llm_review(
@@ -122,7 +138,20 @@ def build_graph(llm: BaseChatModel | None = None, light_llm: BaseChatModel | Non
         )
         if result.ok:
             return {"failed_stage": None}
-        return {"failed_stage": "execution", "failure": result.summary()}
+        update = {"failed_stage": "execution", "failure": result.summary()}
+        if state.get("kmeans_mode") == kmeans.REUSE and kmeans.verified_module_failed(result.stderr):
+            # The verified module broke here: switch to writing the k-means (the fixer now
+            # gets the "implement it" contract).
+            note = "k-means: the verified module failed in this program, so Gemini writes a new one"
+            print(f"[{state['program_id']}] {note}", flush=True)
+            update.update(
+                kmeans_mode=kmeans.WRITE,
+                kmeans_note=note,
+                failure=update["failure"]
+                + "\n\nThe verified k-means module failed in this script. Implement fastclus() and "
+                "kmeans_stars() yourself as the runtime contract now describes, and do not import it.",
+            )
+        return update
 
     def validate(state: MigrationState) -> dict:
         report = validator.validate_program(state["program_id"])
@@ -131,6 +160,23 @@ def build_graph(llm: BaseChatModel | None = None, light_llm: BaseChatModel | Non
         update = {"validation": text, "agreement": report.agreement, "failed_stage": None}
         if not report.passed:
             update.update(failed_stage="validation", failure=text)
+
+        if state.get("kmeans_mode") == kmeans.WRITE:
+            km_ok, km_report = kmeans.check_written(script_path(state))
+            (out_dir(state) / "kmeans_check.md").write_text(km_report + "\n")
+            if not report.passed:
+                # Tell the fixer whether the clustering itself is right, separately from the rest.
+                update["failure"] = text + "\n\n## K-means check (fastclus / kmeans_stars on SAS's summary scores)\n\n" + km_report
+            elif km_ok:
+                try:
+                    note = f"k-means: written by Gemini, matches every SAS star, {kmeans.save_written(script_path(state))}"
+                except Exception as e:  # noqa: BLE001 - saving must not fail a validated program
+                    note = f"k-means: written by Gemini and matches SAS, but saving failed: {e}"
+            else:
+                note = f"k-means: program validated but the k-means was not saved: {km_report.splitlines()[0]}"
+            if report.passed:
+                print(f"[{state['program_id']}] {note}", flush=True)
+                update["kmeans_note"] = note
         return update
 
     # ---- Fixer & documentation --------------------------------------------------------
@@ -162,7 +208,11 @@ def build_graph(llm: BaseChatModel | None = None, light_llm: BaseChatModel | Non
             light_llm,
             python_code=state["code"],
             analysis=state["analysis"],
-            validation=f"Final status: {status} after {state.get('attempts', 0)} fix attempt(s).\n\n{validation}",
+            validation=(
+                f"Final status: {status} after {state.get('attempts', 0)} fix attempt(s).\n\n"
+                + (f"{state['kmeans_note']}\n\n" if state.get("kmeans_note") else "")
+                + validation
+            ),
             **ctx(state),
         )
         (out_dir(state) / "documentation.md").write_text(doc)
