@@ -87,7 +87,7 @@ This project leverages pre-trained Large Language Models (LLMs) within an Agenti
 
 ### System Architecture
 
-Everything lives in the `sas_agent/` package: one LangGraph workflow per SAS program, run in pipeline order (program 0 → 1 → 2).
+Everything lives in the `sas_agent/` package: one LangGraph workflow per SAS program, run in pipeline order (program 0 → 1 → 2). For the full description (each agent, the runtime contract, the fix loop, and the saved k-means), see [docs/agent-workflow.md](docs/agent-workflow.md).
 
 ```
 analyze → translate → save → syntax_check → execute → validate → document → END
@@ -151,6 +151,12 @@ python -m pytest                               # tests (fake LLM, no API key nee
 - **Check passes:** the generated script imports the saved module (`from fastclus import kmeans_stars`) instead of writing its own k-means.
 - **Check fails, or the module breaks while the script runs:** Gemini writes `fastclus()` and `kmeans_stars()` itself. When the program fails validation, the fixer also gets a per-peer-group comparison of the stars with SAS (`kmeans_check.md`).
 - **After a new k-means is written:** once it matches every SAS star and the program validates, it is saved as the new `verified/fastclus.py`. The previous version moves to `verified/history/`. Review the change and commit it.
+
+**Is `fastclus.py` kept between runs?** Yes. A reuse run only reads `verified/fastclus.py`, so the file stays byte-for-byte the same. The pipeline writes it in only one place, a write-mode run in which program 2 validates and Gemini's k-means matches every SAS star. The tests work on a temporary copy of `verified/`, so they never change it. A run switches to write mode, and can replace the file, only if:
+- the saved module fails while program 2's script runs (import error, or an exception inside `fastclus.py`), or
+- the check before translation fails: `%kmeans` in `Star_Macros.sas` changed (whitespace-only changes don't count), or `fastclus.py` / `fastclus.json` is missing or broken.
+
+Either way, the console prints a `k-means: …` line that says which mode the run used and why. To confirm after a run, use `git status sas_agent/verified`: if `fastclus.py` isn't listed as modified, it is unchanged.
 
 Results are written to `migrated/` (git-ignored). `migrated/README.md` gives a status table for each program. `migrated/<program>/` holds `<program>.py`, `analysis.md`, `syntax_review.md`, `validation_report.md`, `documentation.md`, `execution.log`, and `attempts/` (each version of the script plus each fix report). The Python outputs are written to `migrated/output/`.
 
