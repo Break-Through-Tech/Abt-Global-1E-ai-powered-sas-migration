@@ -41,7 +41,7 @@ def test_write_mode_when_missing_or_macro_changed(sandbox):
 
 def test_write_mode_when_verified_module_no_longer_matches_sas(sandbox):
     path = promote.VERIFIED_DIR / "fastclus.py"
-    path.write_text(path.read_text().replace("strict=1.0", "strict=None"))
+    path.write_text(path.read_text().replace("strict=1)", "strict=None)"))
     mode, reason = kmeans.choose_mode("program2")
     assert mode == kmeans.WRITE and "no longer matches" in reason
 

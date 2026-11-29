@@ -15,12 +15,14 @@ def sandbox(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "MIGRATED_DIR", tmp_path / "migrated")
     monkeypatch.setattr(config, "RUN_OUTPUT_DIR", tmp_path / "migrated" / "output")
     config.RUN_OUTPUT_DIR.mkdir(parents=True)
-    # A copy of sas_agent/verified/, so tests never overwrite the committed k-means.
+    # A verified/ of the tests' own, promoted from the reference k-means, so tests neither
+    # depend on nor overwrite whatever is in sas_agent/verified/ (it may be empty).
+    from test_fastclus import REFERENCE
+
+    source = tmp_path / "reference_kmeans.py"
+    source.write_text(REFERENCE)
     verified = tmp_path / "verified"
-    if promote.VERIFIED_DIR.exists():
-        shutil.copytree(promote.VERIFIED_DIR, verified, ignore=shutil.ignore_patterns("__pycache__"))
-    else:
-        verified.mkdir()
+    assert promote.promote_fastclus(source, assume_yes=True, verified_dir=verified) == 0
     monkeypatch.setattr(promote, "VERIFIED_DIR", verified)
     return tmp_path
 
