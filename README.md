@@ -104,12 +104,42 @@ analyze → translate → save → syntax_check → execute → validate → doc
 | fix | `prompts/fix.md` | Gets the failure details and rewrites the script, then loops back to `save` |
 | document | `documenter.py`, `prompts/document.md` | Writes wiki-style methodology docs that include the validation status |
 
+### Setup
+
+**With [uv](https://docs.astral.sh/uv/) (recommended).** `pyproject.toml` lists the dependencies. `uv.lock` pins their exact versions, and `.python-version` sets the Python version (3.14; the project needs 3.12 or newer).
+
+```bash
+uv sync                                        # creates .venv/ with the locked dependencies and pytest; installs Python if needed
+echo "GOOGLE_API_KEY=your-key" > .env          # never commit this file
+
+uv run python -m sas_agent                     # any command below works with `uv run` in front
+uv run sas-agent                               # the same, through the installed script entry point
+uv run pytest
+```
+
+`uv run` syncs `.venv/` with `uv.lock` before each command, so you don't need to activate the environment. To use plain `python` instead, activate it once per shell: `source .venv/bin/activate`. The generated scripts run with the same interpreter as the pipeline, so they get the same packages.
+
+To change dependencies:
+
+```bash
+uv add <package>                               # add a runtime dependency (updates pyproject.toml and uv.lock)
+uv add --dev <package>                         # add a dev-only dependency (the dev group, like pytest)
+uv remove <package>
+uv lock --upgrade                              # upgrade everything within the version ranges in pyproject.toml
+```
+
+Commit `pyproject.toml` and `uv.lock` together. `requirements.txt` isn't generated from them, so when you change a dependency, update it by hand too.
+
+**With pip.**
+
+```bash
+pip install -r requirements.txt               # includes pytest
+echo "GOOGLE_API_KEY=your-key" > .env          # never commit this file
+```
+
 ### How to Run
 
 ```bash
-pip install -r requirements.txt
-echo "GOOGLE_API_KEY=your-key" > .env          # never commit this file
-
 python -m sas_agent                            # migrate the whole pipeline
 python -m sas_agent program1 program2          # re-run later programs (earlier ones must have run)
 python -m sas_agent --validate-only            # re-check existing outputs, no LLM calls
