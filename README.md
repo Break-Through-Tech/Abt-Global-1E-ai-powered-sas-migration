@@ -85,6 +85,92 @@ This project leverages pre-trained Large Language Models (LLMs) within an Agenti
 - Input datasets and intermediate outputs generated throughout the SAS pipeline.
 - Validation metrics such as row counts, column statistics, and aggregate measures.
 
+### System Architecture
+
+Everything lives in the `sas_agent/` package: one LangGraph workflow per SAS program, run in pipeline order (program 0 → 1 → 2). For the full description (each agent, the runtime contract, the fix loop, and the saved k-means), see [docs/agent-workflow.md](docs/agent-workflow.md).
+
+```
+analyze → translate → save → syntax_check → execute → validate → document → END
+                       ▲          │             │          │
+                       └── fix ◄──┴─────────────┴──────────┘   (on failure, up to N attempts)
+```
+
+| Node | Module | What it does |
+|---|---|---|
+| analyze / translate | `graph.py`, `prompts/analyze.md`, `prompts/translate.md` | Migrator agent: analyzes the SAS program and its macros, then writes a Python script that follows `prompts/runtime.md` |
+| syntax_check | `syntax_checker.py`, `prompts/syntax_check.md` | Static parse/import check (blocks execution on failure), plus an optional LLM line-by-line review (advisory) |
+| execute | `executor.py` | Runs the script with `SAS_INPUT_DIR` / `SAS_OUTPUT_DIR` set and checks that every required output was written |
+| validate | `validator.py` | Compares each output CSV with `data/Project_1/SAS Output CSV/`: rows, columns, and every cell (numeric within `rtol=1e-6`), with rows aligned on `PROVIDER_ID` / `_STAT_` |
+| fix | `prompts/fix.md` | Gets the failure details and rewrites the script, then loops back to `save` |
+| document | `documenter.py`, `prompts/document.md` | Writes wiki-style methodology docs that include the validation status |
+
+### Setup
+
+**With [uv](https://docs.astral.sh/uv/) (recommended).** `pyproject.toml` lists the dependencies. `uv.lock` pins their exact versions, and `.python-version` sets the Python version (3.14; the project needs 3.12 or newer).
+
+```bash
+uv sync                                        # creates .venv/ with the locked dependencies and pytest; installs Python if needed
+echo "GOOGLE_API_KEY=your-key" > .env          # never commit this file
+
+uv run python -m sas_agent                     # any command below works with `uv run` in front
+uv run sas-agent                               # the same, through the installed script entry point
+uv run pytest
+```
+
+`uv run` syncs `.venv/` with `uv.lock` before each command, so you don't need to activate the environment. To use plain `python` instead, activate it once per shell: `source .venv/bin/activate`. The generated scripts run with the same interpreter as the pipeline, so they get the same packages.
+
+To change dependencies:
+
+```bash
+uv add <package>                               # add a runtime dependency (updates pyproject.toml and uv.lock)
+uv add --dev <package>                         # add a dev-only dependency (the dev group, like pytest)
+uv remove <package>
+uv lock --upgrade                              # upgrade everything within the version ranges in pyproject.toml
+```
+
+Commit `pyproject.toml` and `uv.lock` together. `requirements.txt` isn't generated from them, so when you change a dependency, update it by hand too.
+
+**With pip.**
+
+```bash
+pip install -r requirements.txt               # includes pytest
+echo "GOOGLE_API_KEY=your-key" > .env          # never commit this file
+```
+
+### How to Run
+
+```bash
+python -m sas_agent                            # migrate the whole pipeline
+python -m sas_agent program1 program2          # re-run later programs (earlier ones must have run)
+python -m sas_agent --validate-only            # re-check existing outputs, no LLM calls
+python -m sas_agent --promote fastclus         # save program 2's k-means to sas_agent/verified/ by hand
+python -m pytest                               # tests (fake LLM, no API key needed)
+```
+
+**K-means (PROC FASTCLUS): read or write.** Program 2 calls `%kmeans`. Before translating it, the pipeline checks `sas_agent/verified/fastclus.py`. The check passes if the `%kmeans` macro is unchanged since the module was saved, and the module still reproduces every star in `STAR_2025JUL.csv`.
+- **Check passes:** the generated script imports the saved module (`from fastclus import kmeans_stars`) instead of writing its own k-means.
+- **Check fails, or the module breaks while the script runs:** Gemini writes `fastclus()` and `kmeans_stars()` itself. When the program fails validation, the fixer also gets a per-peer-group comparison of the stars with SAS (`kmeans_check.md`).
+- **After a new k-means is written:** once it matches every SAS star and the program validates, it is saved as the new `verified/fastclus.py`. The previous version moves to `verified/history/`. Review the change and commit it.
+
+**Is `fastclus.py` kept between runs?** Yes. A reuse run only reads `verified/fastclus.py`, so the file stays byte-for-byte the same. The pipeline writes it in only one place, a write-mode run in which program 2 validates and Gemini's k-means matches every SAS star. The tests work on a temporary copy of `verified/`, so they never change it. A run switches to write mode, and can replace the file, only if:
+- the saved module fails while program 2's script runs (import error, or an exception inside `fastclus.py`), or
+- the check before translation fails: `%kmeans` in `Star_Macros.sas` changed (whitespace-only changes don't count), or `fastclus.py` / `fastclus.json` is missing or broken.
+
+Either way, the console prints a `k-means: …` line that says which mode the run used and why. To confirm after a run, use `git status sas_agent/verified`: if `fastclus.py` isn't listed as modified, it is unchanged.
+
+Results are written to `migrated/` (git-ignored). `migrated/README.md` gives a status table for each program. `migrated/<program>/` holds `<program>.py`, `analysis.md`, `syntax_review.md`, `validation_report.md`, `documentation.md`, `execution.log`, and `attempts/` (each version of the script plus each fix report). The Python outputs are written to `migrated/output/`.
+
+You can change these settings with environment variables (or in `.env`):
+- `SAS_AGENT_MODEL`: the model. Default `google_genai:gemini-3.8-flash`; any LangChain `init_chat_model` string works.
+- `SAS_AGENT_MAX_FIXES`: the maximum number of fix attempts. Default 3.
+- `SAS_AGENT_LLM_REVIEW=0`: skips the LLM code review.
+- `SAS_AGENT_RTOL` / `SAS_AGENT_ATOL`: the numeric tolerances.
+- `SAS_AGENT_EXEC_TIMEOUT`: the time limit for running a script.
+- `SAS_AGENT_LLM_TIMEOUT` / `SAS_AGENT_LLM_RETRIES`: the time limit and retries for one Gemini call. Defaults 600s and 1.
+- `SAS_AGENT_LIGHT_THINKING`: Gemini's thinking level for the code review and the documentation. Default `low`; `""` uses the model default.
+
+> The executor runs LLM-generated code on your machine. Run it inside the Codespace or a container.
+
 ---
 
 ## 📈 **Results & Key Findings**
