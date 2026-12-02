@@ -166,6 +166,11 @@ To fix this, enable UTF-8 mode in PowerShell before running the pipeline:
 uv run python -m sas_agent
 ```
 
+### Sample run with uv:
+<img width="1333" height="1089" alt="image" src="https://github.com/user-attachments/assets/8392dd8a-6f60-4b4c-9de9-295d19d74ffa" /><img width="2256" height="264" alt="image" src="https://github.com/user-attachments/assets/28af8167-dee5-4982-ac77-ad9e0b59b72a" />
+
+
+
 ### K-means (PROC FASTCLUS)
 **K-means (PROC FASTCLUS): read or write.** Program 2 calls `%kmeans`. Before translating it, the pipeline checks `sas_agent/verified/fastclus.py`. The check passes if the `%kmeans` macro is unchanged since the module was saved, and the module still reproduces every star in `STAR_2025JUL.csv`.
 - **Check passes:** the generated script imports the saved module (`from fastclus import kmeans_stars`) instead of writing its own k-means.
