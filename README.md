@@ -108,6 +108,16 @@ analyze → translate → save → syntax_check → execute → validate → doc
 
 **With [uv](https://docs.astral.sh/uv/) (recommended).** `pyproject.toml` lists the dependencies. `uv.lock` pins their exact versions, and `.python-version` sets the Python version (3.14; the project needs 3.12 or newer).
 
+For using uv for the first time, install uv packages.
+```
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+Then refresh your path with the following or close and reopen the terminal.
+```
+$env:Path = "$HOME\.local\bin;$env:Path"
+```
+
 ```bash
 uv sync                                        # creates .venv/ with the locked dependencies and pytest; installs Python if needed
 echo "GOOGLE_API_KEY=your-key" > .env          # never commit this file
