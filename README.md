@@ -157,6 +157,16 @@ python -m sas_agent --promote fastclus         # save program 2's k-means to sas
 python -m pytest                               # tests (fake LLM, no API key needed)
 ```
 
+### Windows Troubleshooting (`UnicodeEncodeError`)
+By default, Python on Windows uses `cp1252` text encoding instead of `UTF-8`. When the `document` node writes generated Markdown diagrams or tables containing special characters (such as `│`), Python may raise a `UnicodeEncodeError`.
+
+To fix this, enable UTF-8 mode in PowerShell before running the pipeline:
+```powershell
+\$env:PYTHONUTF8 = "1"
+uv run python -m sas_agent
+```
+
+### K-means (PROC FASTCLUS)
 **K-means (PROC FASTCLUS): read or write.** Program 2 calls `%kmeans`. Before translating it, the pipeline checks `sas_agent/verified/fastclus.py`. The check passes if the `%kmeans` macro is unchanged since the module was saved, and the module still reproduces every star in `STAR_2025JUL.csv`.
 - **Check passes:** the generated script imports the saved module (`from fastclus import kmeans_stars`) instead of writing its own k-means.
 - **Check fails, or the module breaks while the script runs:** Gemini writes `fastclus()` and `kmeans_stars()` itself. When the program fails validation, the fixer also gets a per-peer-group comparison of the stars with SAS (`kmeans_check.md`).
