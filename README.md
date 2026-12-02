@@ -222,12 +222,12 @@ You can change these settings with environment variables (or in `.env`):
 
 ---
 
-## 📄 **References** (Optional but encouraged)
-
-Cite relevant papers, articles, or resources that supported your project.
+## 📄 **References**
+- https://github.com/microsoft/Modernize-your-code-solution-accelerator
+- https://stats.oarc.ucla.edu/sas/seminars/sas-programming-basics/
 
 ---
 
-## 🙏 **Acknowledgements** (Optional but encouraged)
-
-Thank your Challenge Advisor, host company representatives, TA, and others who supported your project.
+## 🙏 **Acknowledgements**
+- Thank you to our challenge advisor, Mr. Sameer Desale, and Abt Global for giving us the opportunity to apply our summer learning to real-world problems.
+- Thank you to our AI Coach, Mr. Aram Ramos, for guiding our team of fellows from day one, suggesting approaches, and helping us translate our solutions to real-world applications.
