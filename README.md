@@ -169,6 +169,12 @@ uv run python -m sas_agent
 ### Sample run with uv:
 <img width="1333" height="1089" alt="image" src="https://github.com/user-attachments/assets/8392dd8a-6f60-4b4c-9de9-295d19d74ffa" /><img width="2256" height="264" alt="image" src="https://github.com/user-attachments/assets/28af8167-dee5-4982-ac77-ad9e0b59b72a" />
 
+### Sample snippets comparing SAS and Python:
+| Snippet of SAS Code | Snippet of Python Code |
+|---|---|
+| <img width="1080" height="51" alt="image" src="https://github.com/user-attachments/assets/80cfcb25-0f57-416b-bc5e-b95550d4f25b" /> | <img width="603" height="908" alt="image" src="https://github.com/user-attachments/assets/4239b93a-c15f-4d59-9b11-f2c7228ba100" />| 
+
+
 
 
 ### K-means (PROC FASTCLUS)
